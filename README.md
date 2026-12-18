@@ -151,6 +151,9 @@ all languages.
 
 ## Release Notes
 
+### Release 3.2.1 (December 17, 2026)
+* [#362](https://github.com/awslabs/amazon-kinesis-client-python/pull/362) Upgrade amazon-kinesis-client to 3.5.4 and regenerate pom.xml from the runtime dependencies of amazon-kinesis-client-multilang 3.5.4
+
 ### Release 3.2.0 (October 15, 2026)
 * [#352](https://github.com/awslabs/amazon-kinesis-client-python/pull/352) Upgrade amazon-kinesis-client from 3.1.3 to 3.5.3; dynamodb-lock-client from 1.3.0 to 1.4.0; reactive-streams from 1.0.3 to 1.0.4; rxjava from 3.1.8 to 3.1.11; schema-registry-serde from 1.1.19 to 1.1.27; aws-sdk from 2.33.0 to 2.41.21
 * [#337](https://github.com/awslabs/amazon-kinesis-client-python/pull/337) Upgrade ch.qos.logback:logback-core from 1.3.15 to 1.3.16
