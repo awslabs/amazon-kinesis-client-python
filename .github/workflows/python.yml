@@ -166,16 +166,6 @@ jobs:
         env:
           APP_NAME: ${{ env.APP_NAME }}
 
-      # Keep the KCL log when the run fails
-      - name: Upload KCL log
-        if: failure()
-        uses: actions/upload-artifact@v7
-        with:
-          name: kcl-output-${{ matrix.os }}-py${{ matrix.python-version }}-jdk${{ matrix.jdk-version }}
-          path: kcl_output.log
-          retention-days: 14
-          if-no-files-found: ignore
-
       # Clean up all existing Streams and DDB tables
       - name: Clean up Kinesis Stream and DynamoDB table
         if: always()
