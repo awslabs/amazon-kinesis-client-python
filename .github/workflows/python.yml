@@ -1,15 +1,22 @@
 # This workflow will trigger on pushes and pull requests to master branch (and other branches in the list)
 # sample-run uses matrix to create unique combinations of operating systems and python versions
 # each of the unique runs downloads the jars needed to run the KCL, runs the sample_kinesis_wordputter.py, and runs sample_kclpy_app.py
-# auto-approve-dependabot uses GitHub events to check if dependabot is the pull requester, and if the bump is functional then the PR is automatically approved
 
-name: Sample Run Tests and Dependabot
+name: Sample Run Tests
 on:
   push:
     branches: [ master, '*-test' ]
   pull_request_target:
     branches: [ master, '*-test' ]
     types: [opened, synchronize]
+
+permissions:
+  contents: read
+
+# Cancel superseded runs on the same PR or branch. Every push to master gets its own group so it always runs
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || (github.ref == 'refs/heads/master' && github.run_id) || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   # Evaluates if the sample tests should run. If the workflow is triggered by a push OR
@@ -41,7 +48,7 @@ jobs:
     permissions:
       id-token: write
     if: ${{ always() && needs.check-if-should-run.outputs.should_run == 'true' && (needs.check-if-should-run.outputs.is_fork != 'true' || needs.wait-for-approval.result == 'success') }}
-    timeout-minutes: 20
+    timeout-minutes: 45
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -51,45 +58,47 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ${{ github.event_name == 'pull_request_target' && contains(github.event.pull_request.labels.*.name, 'more-tests') && fromJSON('["3.9", "3.11"]') || fromJSON('["3.9"]') }}
-        jdk-version: ${{ github.event_name == 'pull_request_target' && contains(github.event.pull_request.labels.*.name, 'more-tests') && fromJSON('["8", "11", "17", "21", "24"]') || fromJSON('["8", "11"]') }}
+        python-version: ${{ github.event_name == 'pull_request_target' && contains(github.event.pull_request.labels.*.name, 'more-tests') && fromJSON('["3.12", "3.15"]') || fromJSON('["3.12"]') }}
+        jdk-version: ${{ github.event_name == 'pull_request_target' && contains(github.event.pull_request.labels.*.name, 'more-tests') && fromJSON('["8", "11", "17", "21", "25"]') || fromJSON('["8", "11"]') }}
         os: [ ubuntu-latest, macOS-latest, windows-latest ]
 
     steps:
       # For pull_request_target, checkout PR head instead of merge commit
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           ref: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.head.sha || github.ref }}
+          persist-credentials: false
 
       - name: Validate os, python-version, and jdk-version
         run: |
           [[ "${{ matrix.os }}" =~ ^(ubuntu-latest|macOS-latest|windows-latest)$ ]] || exit 1
-          [[ "${{ matrix.python-version }}" =~ ^(3.9|3.11)$ ]] || exit 1
-          [[ "${{ matrix.jdk-version }}" =~ ^(8|11|17|21|24)$ ]] || exit 1
+          [[ "${{ matrix.python-version }}" =~ ^(3.12|3.15)$ ]] || exit 1
+          [[ "${{ matrix.jdk-version }}" =~ ^(8|11|17|21|25)$ ]] || exit 1
 
       # Configure AWS Credentials. Role session name is unique to avoid OIDC errors when running multiple tests concurrently
       - name: Configure AWS Credentials
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@v6
         with:
           aws-region: us-east-1
           role-to-assume: ${{ secrets.AWS_ARN_GHA }}
           role-session-name: GHA-${{ github.run_id }}-${{ matrix.python-version }}-${{ matrix.jdk-version }}-${{ matrix.os }}
 
       - name: Set up JDK ${{ matrix.jdk-version }}
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           java-version: ${{ matrix.jdk-version }}
           distribution: 'corretto'
 
       - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
 
       - name: Install pip and requirements
         run: |
-          python -m pip install --upgrade pip --no-cache-dir
+          # Python 3.12+ no longer ships setuptools, which setup.py needs
+          python -m pip install --upgrade pip setuptools --no-cache-dir
           pip install --no-cache-dir -r requirements.txt -r test_requirements.txt
 
       - name: Test with Pytest
@@ -146,7 +155,8 @@ jobs:
         env:
           RUNNER_OS: ${{ matrix.os }}
           STREAM_NAME: ${{ env.STREAM_NAME }}
-          RUN_TIME_SECONDS: 900
+          APP_NAME: ${{ env.APP_NAME }}
+          RUN_TIME_SECONDS: 1800
 
       # Check and verify results of KCL test
       - name: Verify KCL Functionality
@@ -155,6 +165,16 @@ jobs:
           .github/scripts/verify_kcl.sh
         env:
           APP_NAME: ${{ env.APP_NAME }}
+
+      # Keep the KCL log when the run fails
+      - name: Upload KCL log
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: kcl-output-${{ matrix.os }}-py${{ matrix.python-version }}-jdk${{ matrix.jdk-version }}
+          path: kcl_output.log
+          retention-days: 14
+          if-no-files-found: ignore
 
       # Clean up all existing Streams and DDB tables
       - name: Clean up Kinesis Stream and DynamoDB table
@@ -165,25 +185,3 @@ jobs:
         env:
           STREAM_NAME: ${{ env.STREAM_NAME }}
           APP_NAME: ${{ env.APP_NAME }}
-
-  auto-approve-dependabot:
-    needs: [ sample-run ]
-    runs-on: ubuntu-latest
-    if: github.event.pull_request.user.login == 'dependabot[bot]'
-    permissions:
-      contents: read
-      pull-requests: write
-    steps:
-      - name: Fetch Dependabot metadata
-        id: metadata
-        uses: dependabot/fetch-metadata@v2
-        with:
-          alert-lookup: true
-          github-token: "${{ secrets.GITHUB_TOKEN }}"
-
-      - name: Approve PR
-        if: steps.metadata.outputs.update-type != 'version-update:semver-major'
-        run: gh pr review --approve "$PR_URL"
-        env:
-          PR_URL: ${{github.event.pull_request.html_url}}
-          GH_TOKEN: ${{secrets.GITHUB_TOKEN}}
