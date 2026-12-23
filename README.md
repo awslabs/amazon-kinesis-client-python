@@ -156,6 +156,9 @@ all languages.
 * The [Amazon Kinesis Forum][kinesis-forum]
 
 ## Release Notes
+### Release 2.2.4 (December 22, 2026)
+* [#371](https://github.com/awslabs/amazon-kinesis-client-python/pull/371) Upgrade amazon-kinesis-client from 2.7.2 to 2.7.4
+
 ### Release 2.2.3 (September 30, 2025)
 * [#325](https://github.com/awslabs/amazon-kinesis-client-python/pull/325) Update Maven repository in setup to repo1 domain, aligning with 3x version
 * [#325](https://github.com/awslabs/amazon-kinesis-client-python/pull/325) Upgrade amazon-kinesis-client from 2.7.0 to 2.7.2
