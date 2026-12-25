@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import json
+import pytest
 from mock import Mock
 from amazon_kclpy import kcl, dispatch
 from utils import make_io_obj
@@ -17,6 +18,31 @@ def build_basic_io_handler_mock(read_line_side_effects):
     io_handler.read_line.side_effect = read_line_side_effects
     io_handler.load_action.side_effect = lambda x: json.loads(x, object_hook=dispatch.message_decode)
     return io_handler
+
+
+def test_load_action_across_messages():
+    handler = kcl._IOHandler(None, None, None)
+    batch = handler.load_action(
+        '{"action":"processRecords","millisBehindLatest":0,"records":['
+        '{"action":"record","sequenceNumber":"7","subSequenceNumber":0,'
+        '"approximateArrivalTimestamp":1000,"partitionKey":"p","data":"YQ=="}]}\n')
+    with pytest.raises(dispatch.MalformedAction):
+        handler.load_action('{"action":"invalid"}')
+    with pytest.raises(ValueError):
+        handler.load_action('{"action":"leaseLost"} trailing')
+    assert handler.load_action(' {"action":"leaseLost"}\n').action == 'leaseLost'
+    assert batch.records[0].binary_data == b'a'
+
+
+def test_load_action_bom():
+    handler = kcl._IOHandler(None, None, None)
+    line = u'\ufeff{"action":"leaseLost"}'
+    with pytest.raises(ValueError) as expected:
+        json.loads(line)
+    with pytest.raises(ValueError) as actual:
+        handler.load_action(line)
+    assert str(actual.value) == str(expected.value)
+    assert handler.load_action(line.encode('utf-8')).action == 'leaseLost'
 
 
 def test_checkpointer_exception():

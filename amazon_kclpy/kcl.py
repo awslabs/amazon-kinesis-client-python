@@ -27,6 +27,7 @@ class _IOHandler(object):
         self.input_file = input_file
         self.output_file = output_file
         self.error_file = error_file
+        self._decoder = json.JSONDecoder(object_hook=dispatch.message_decode)
 
     def write_line(self, line):
         """
@@ -67,6 +68,9 @@ class _IOHandler(object):
         :rtype: amazon_kclpy.messages.MessageDispatcher
         :return: A callable action class that contains the action presented in the line
         """
+        # Keep json.loads' encoding detection for binary input and its BOM diagnostic for text.
+        if isinstance(line, str) and not line.startswith('\ufeff'):
+            return self._decoder.decode(line)
         return json.loads(line, object_hook=dispatch.message_decode)
 
     def write_action(self, response):
